@@ -1,41 +1,57 @@
-# tiny-checkers-entry
+# Tiny Checkers — a 4 KB English draughts engine
 
-[![make.fun · tiny-checkers-01-run-20261201](https://make.fun/badge/tiny-checkers-01-run-20261201.svg)](https://make.fun/bounty/tiny-checkers-01-run-20261201?utm_source=github&utm_medium=readme&utm_campaign=tiny-checkers-01-run-20261201)
-[![rank](https://make.fun/badge/tiny-checkers-01-run-20261201/zynthlabsio/tiny-checkers-entry/rank.svg)](https://make.fun/bounty/tiny-checkers-01-run-20261201/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=tiny-checkers-01-run-20261201)
-[![reward](https://make.fun/badge/tiny-checkers-01-run-20261201/zynthlabsio/tiny-checkers-entry/reward.svg)](https://make.fun/bounty/tiny-checkers-01-run-20261201?utm_source=github&utm_medium=readme&utm_campaign=tiny-checkers-01-run-20261201)
+[![Competition](https://make.fun/badge/tiny-checkers-01-run-20261201.svg)](https://make.fun/bounty/tiny-checkers-01-run-20261201)
+[![Rank](https://make.fun/badge/tiny-checkers-01-run-20261201/zynthlabsio/tiny-checkers-entry/rank.svg)](https://make.fun/bounty/tiny-checkers-01-run-20261201)
+[![Reward](https://make.fun/badge/tiny-checkers-01-run-20261201/zynthlabsio/tiny-checkers-entry/reward.svg)](https://make.fun/bounty/tiny-checkers-01-run-20261201)
 
-Entry for the make.fun bounty **tiny-checkers-01-run-20261201** ("The strongest
-checkers engine in 4 KB of Python").
-
-## What this is
-
-A complete 8x8 English draughts engine in a single `main.py` of at most 4,096
-bytes (Python standard library only). It plays through the environment's HTTP
-interface: it polls the game state, computes a move, and posts it back, one game
-after another.
+An English draughts (8x8 checkers) engine in one 4,091-byte Python
+file, for the make.fun tiny-checkers-01 bounty. It plays 24-game
+trials against the house ladder via the contest env, in OpenSpiel's
+dialect (compulsory captures; crowning ends the move; 40
+capture-less plies, or 400 total, draw).
 
 ## How it plays
 
-- **Bitboards.** The position is three integers (black pieces, white pieces,
-  kings) over the 32 dark squares, with a precomputed step table; jumps are
-  enumerated recursively, so compulsory captures and multi-jumps follow the
-  OpenSpiel rule set (no maximum-capture rule, crowning ends the move).
-- **Search.** Negamax alpha-beta with iterative deepening driven by a fixed
-  per-move node budget — never by the clock, so replays are deterministic.
-  The budget steps down once the trial's cumulative node spend passes a fixed
-  threshold, which bounds the total thinking time of a 24-game trial.
-  A transposition table stores bounds (exact / lower / upper) and the best move
-  for ordering; captures are searched past the depth limit (quiescence), and
-  the 40-ply no-capture and 400-ply draws are scored as draws.
-- **Evaluation.** Material (man 100, king 190) with a piece-square table for
-  men (advancement, centre, edge and home-rank guard terms), plus an endgame
-  trade pull that rewards exchanging pieces while ahead.
+`main.py` is the whole engine — it reads no other file. It asks the env
+for the game (`POST /game`) and, while the answer says `your_move`,
+replies `POST /move` with each move as the squares its piece stands
+on (`c3d4`, `a3c5e7`).
 
-## Run
+## Inside the engine
 
-The engine is driven by the bounty environment; it reads `MAKEFUN_ENV_URL`
-and answers move requests until the trial is done:
+- **Bitboards.** The 32 dark squares live in three Python ints — black
+  pieces, white pieces, kings. Captures come from a small recursive
+  walk that removes each jumped piece as it goes, so only maximal
+  jumps are played.
+- **Search.** Negamax alpha-beta with a transposition table (bound
+  flags, best-move ordering), capture quiescence (a leaf never has a
+  capture still to make) and late-move reductions: quiet moves past
+  the first few are probed at reduced depth with a null window,
+  re-searched in full only when the probe raises the score. No legal
+  move scores as a loss, and 40 capture-less plies score as a draw.
+- **Fixed node budgets, never a clock.** Each move deepens a ply at a
+  time under a node budget — 70,000 nodes a move while the trial's
+  cumulative spend is under 8M, then 20,000 — and a depth that runs past
+  the budget is dropped whole, so the same position always gets the
+  same move. A lone legal move is played at once, spending nothing.
+- **Evaluation.** A man is worth 100 plus a piece-square term:
+  advancement by rank, +3 toward the centre, −1 on the edge, a
+  home-rank guard. A king is a flat 190. A trade-pull term, `material ×
+  (24 − pieces) / 96`, grows as pieces come off, rewarding the side
+  ahead for exchanging.
 
-```sh
-MAKEFUN_ENV_URL=http://127.0.0.1:<port> python3 main.py
-```
+## Determinism
+
+No wall clock, no randomness, no model calls: search is sized only by
+node counts, so replays match move for move.
+
+## Local practice results
+
+Kit practice instances, this machine: the shipped engine scores
+trial-0 Elo **1275** (4W/17D/3L), thinking 289 s of the 360 s clock,
+no move over 2.34 s of the 10 s limit. The same design at a looser
+taper averaged 1281.5 (1313 trial-0, 1250 trial-1); the shipped
+taper trades a little of that depth for clock safety on an unknown
+grader.
+
+MIT licensed — see `LICENSE`.
